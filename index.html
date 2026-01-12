@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IoT Dashboard: Live Status & Health</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --bg-color: #ecf0f1;
+            --card-bg: #ffffff;
+            --text-color: #333;
+            --success-color: #27ae60;
+            --danger-color: #c0392b;
+            --warning-color: #f39c12;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            display: flex;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            width: 250px;
+            height: 100vh;
+            background-color: var(--primary-color);
+            color: white;
+            position: fixed;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            box-sizing: border-box;
+            z-index: 100;
+        }
+
+        .sidebar h2 { text-align: center; margin-bottom: 40px; font-size: 1.4rem; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 15px; }
+        
+        /* Status Container Updates */
+        .status-container { margin-top: auto; text-align: center; background: rgba(0,0,0,0.2); padding: 15px; border-radius: 8px; }
+        .status-dot { height: 12px; width: 12px; border-radius: 50%; display: inline-block; margin-right: 8px; transition: all 0.3s ease; }
+        
+        .status-online { background-color: #2ecc71; box-shadow: 0 0 10px #2ecc71; animation: pulse 2s infinite; }
+        .status-offline { background-color: #e74c3c; box-shadow: none; }
+        
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(46, 204, 113, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0); }
+        }
+
+        /* Main Content */
+        .main-content {
+            margin-left: 250px;
+            padding: 30px;
+            width: calc(100% - 250px);
+            box-sizing: border-box;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 30px;
+        }
+
+        .dashboard-title h1 { color: var(--primary-color); margin: 0; font-size: 1.8rem; }
+        .meta-info { color: #7f8c8d; font-size: 0.9rem; text-align: right; }
+
+        /* Grid */
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 25px;
+        }
+
+        .card {
+            background: var(--card-bg);
+            padding: 15px;
+            border-radius: 10px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+            display: flex;
+            align-items: center;
+            border-left: 4px solid transparent; 
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .card:hover { transform: translateY(-3px); box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        .card.active { background-color: #f4fcf9; box-shadow: inset 0 0 0 2px var(--primary-color); }
+
+        /* Card Colors */
+        .card.c-field1 { border-left-color: #f1c40f; } /* LDR */
+        .card.c-field2 { border-left-color: #3498db; } /* Echo */
+        .card.c-field3 { border-left-color: #9b59b6; } /* RSSI */
+        .card.c-field4 { border-left-color: #1abc9c; } /* Voltage */
+        .card.c-field5 { border-left-color: #e67e22; } /* Temp */
+        .card.c-field6 { border-left-color: #2ecc71; } /* Humidity */
+        .card.c-field7 { border-left-color: #e74c3c; } /* Pico */
+        .card.c-field8 { border-left-color: #34495e; } /* Uptime */
+
+        .card-icon {
+            width: 40px; height: 40px; border-radius: 8px; display: flex; justify-content: center; align-items: center;
+            font-size: 1.1rem; margin-right: 12px; background-color: #f0f2f5; color: #555;
+        }
+        .card-info h3 { margin: 0; font-size: 0.7rem; color: #7f8c8d; text-transform: uppercase; }
+        .card-info p { margin: 2px 0 0 0; font-size: 1.2rem; font-weight: 700; color: var(--primary-color); }
+        .unit { font-size: 0.7rem; font-weight: 400; color: #95a5a6; margin-left: 3px; }
+
+        /* Bottom Section */
+        .bottom-section {
+            display: grid;
+            grid-template-columns: 2fr 1fr; 
+            gap: 20px;
+            height: 480px;
+        }
+
+        .chart-container {
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            position: relative;
+            height: 100%;
+            box-sizing: border-box;
+        }
+
+        .analytics-column {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            height: 100%;
+        }
+
+        .analytics-card {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .analytics-header {
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: #7f8c8d;
+            text-transform: uppercase;
+            margin-bottom: 15px;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        /* Weather UI */
+        .weather-display { display: flex; align-items: center; justify-content: center; flex-direction: column; height: 100%; text-align: center; }
+        .weather-icon { font-size: 3rem; margin-bottom: 10px; color: var(--warning-color); transition: color 0.3s; }
+        .weather-text { font-size: 1.4rem; font-weight: bold; color: var(--primary-color); }
+        .weather-sub { font-size: 0.8rem; color: #95a5a6; margin-top: 5px; }
+
+        /* Health UI */
+        .health-item { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-size: 0.9rem; }
+        .health-status { font-weight: bold; font-size: 0.8rem; padding: 2px 8px; border-radius: 4px; }
+        .status-ok { background: #d5f5e3; color: #2ecc71; }
+        .status-warn { background: #fdebd0; color: #e67e22; }
+        .status-bad { background: #fadbd8; color: #e74c3c; } /* Critical Red */
+        .status-off { background: #e0e0e0; color: #777; } /* Offline Grey */
+
+        .health-score { text-align: center; font-size: 2rem; font-weight: bold; color: var(--primary-color); margin-top: auto; }
+        .health-score-label { text-align: center; font-size: 0.8rem; color: #95a5a6; }
+
+        .trend-val { font-size: 1.5rem; font-weight: bold; color: var(--primary-color); }
+
+        @media (max-width: 1100px) {
+            .bottom-section { grid-template-columns: 1fr; height: auto; }
+            .chart-container { height: 350px; margin-bottom: 20px; }
+            .analytics-column { height: auto; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        <h2><i class="fas fa-satellite-dish"></i> IoT Monitor</h2>
+        <div class="status-container">
+            <span id="statusDot" class="status-dot status-offline"></span>
+            <span id="statusText" style="font-weight: bold;">Initializing...</span>
+            <div id="lastSeenText" style="font-size: 0.75rem; opacity: 0.7; margin-top: 5px;"></div>
+        </div>
+        <div style="margin-top:20px; font-size:0.8rem; opacity:0.7; padding:0 10px;">
+            <p>Field 4: Voltage</p>
+            <p>Field 5: Temp</p>
+            <p>Field 8: Uptime</p>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <header>
+            <div class="dashboard-title">
+                <h1>Overview & Analytics</h1>
+            </div>
+            <div class="meta-info">
+                <div>Entries: <span id="entryCount">--</span></div>
+                <div>Last Sync: <span id="lastUpdateTime">--:--:--</span></div>
+            </div>
+        </header>
+
+        <div class="cards-grid">
+            <div class="card c-field1" onclick="selectField(1, 'Light Intensity', '#f1c40f')">
+                <div class="card-icon"><i class="fas fa-sun"></i></div>
+                <div class="card-info"><h3>Light (LDR)</h3><p><span id="val1">--</span><span class="unit">bits</span></p></div>
+            </div>
+            <div class="card c-field2" onclick="selectField(2, 'Echo Time', '#3498db')">
+                <div class="card-icon"><i class="fas fa-wave-square"></i></div>
+                <div class="card-info"><h3>Echo</h3><p><span id="val2">--</span><span class="unit">&mu;s</span></p></div>
+            </div>
+            <div class="card c-field3" onclick="selectField(3, 'WiFi RSSI', '#9b59b6')">
+                <div class="card-icon"><i class="fas fa-wifi"></i></div>
+                <div class="card-info"><h3>RSSI</h3><p><span id="val3">--</span><span class="unit">dBm</span></p></div>
+            </div>
+            <div class="card c-field4" onclick="selectField(4, 'Voltage', '#1abc9c')">
+                <div class="card-icon"><i class="fas fa-bolt"></i></div>
+                <div class="card-info"><h3>Voltage</h3><p><span id="val4">--</span><span class="unit">V</span></p></div>
+            </div>
+            <div class="card c-field5" onclick="selectField(5, 'Temperature', '#e67e22')">
+                <div class="card-icon"><i class="fas fa-temperature-full"></i></div>
+                <div class="card-info"><h3>Temp</h3><p><span id="val5">--</span><span class="unit">&deg;C</span></p></div>
+            </div>
+            <div class="card c-field6" onclick="selectField(6, 'Humidity', '#2ecc71')">
+                <div class="card-icon"><i class="fas fa-tint"></i></div>
+                <div class="card-info"><h3>Humidity</h3><p><span id="val6">--</span><span class="unit">%</span></p></div>
+            </div>
+            <div class="card c-field7" onclick="selectField(7, 'Pico Thermal', '#e74c3c')">
+                <div class="card-icon"><i class="fas fa-microchip"></i></div>
+                <div class="card-info"><h3>Pico Temp</h3><p><span id="val7">--</span><span class="unit">&deg;C</span></p></div>
+            </div>
+            <div class="card c-field8" onclick="selectField(8, 'System Uptime', '#34495e')">
+                <div class="card-icon"><i class="fas fa-clock"></i></div>
+                <div class="card-info"><h3>Uptime</h3><p><span id="val8">--</span><span class="unit">ms</span></p></div>
+            </div>
+        </div>
+
+        <div class="bottom-section">
+            <div class="chart-container">
+                <div style="position: absolute; top: 15px; left: 20px; font-weight: bold; color: #7f8c8d;">
+                    <span id="chartTitle">Select a card...</span>
+                </div>
+                <canvas id="mainChart"></canvas>
+            </div>
+
+            <div class="analytics-column">
+                
+                <div class="analytics-card">
+                    <div class="analytics-header">
+                        <span><i class="fas fa-cloud-sun"></i> Weather AI</span>
+                    </div>
+                    <div class="weather-display">
+                        <i id="weatherIcon" class="fas fa-question-circle weather-icon"></i>
+                        <div id="weatherText" class="weather-text">Analyzing...</div>
+                        <div id="weatherSub" class="weather-sub">Waiting for sensor data</div>
+                    </div>
+                </div>
+
+                <div class="analytics-card">
+                    <div class="analytics-header">
+                        <span><i class="fas fa-heartbeat"></i> System Health</span>
+                    </div>
+                    <div class="health-item">
+                        <span class="health-label">Voltage</span>
+                        <span id="healthVolt" class="health-status">--</span>
+                    </div>
+                    <div class="health-item">
+                        <span class="health-label">WiFi Signal</span>
+                        <span id="healthWifi" class="health-status">--</span>
+                    </div>
+                    <div class="health-item">
+                        <span class="health-label">CPU Temp</span>
+                        <span id="healthTemp" class="health-status">--</span>
+                    </div>
+                    <div class="health-score" id="systemScore">--%</div>
+                    <div class="health-score-label">Real-time Condition</div>
+                </div>
+
+                <div class="analytics-card" style="justify-content: center;">
+                    <div class="analytics-header">
+                        <span><i class="fas fa-chart-line"></i> Forecast</span>
+                    </div>
+                    <div style="text-align: center;">
+                        <div style="font-size: 0.8rem; color: #999; margin-bottom: 5px;">Next Expected Value</div>
+                        <div class="trend-val" id="predNextVal">--</div>
+                        <div id="trendIndicator" style="margin-top: 10px; font-weight: 600;">--</div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // CONFIGURATION
+        // ==========================================
+        const channelID = '3217166'; 
+        const readAPIKey = 'OR0SFWP9B83SO8U2'; 
+        const OFFLINE_THRESHOLD_MINUTES = 5; // Marked offline if no data for 5 mins
+        // ==========================================
+
+        let currentData = [];
+        let activeField = 5; 
+        let activeLabel = "Temperature";
+        let activeColor = "#e67e22";
+
+        const ctx = document.getElementById('mainChart').getContext('2d');
+        const mainChart = new Chart(ctx, {
+            type: 'line',
+            data: { labels: [], datasets: [{ label: 'Loading...', data: [], borderColor: '#ccc', backgroundColor: 'rgba(0,0,0,0.1)', tension: 0.4, fill: true }] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { x: { grid: { display: false } }, y: { border: { display: false } } }, plugins: { legend: { display: false } } }
+        });
+
+        function selectField(fieldIndex, label, color) {
+            activeField = fieldIndex;
+            activeLabel = label;
+            activeColor = color;
+            document.querySelectorAll('.card').forEach((el, index) => {
+                index + 1 === fieldIndex ? el.classList.add('active') : el.classList.remove('active');
+            });
+            document.getElementById('chartTitle').innerText = label + " History";
+            document.getElementById('chartTitle').style.color = color;
+            renderChart();
+            runRegressionAnalysis(); 
+        }
+
+        async function fetchData() {
+            const url = `https://api.thingspeak.com/channels/${channelID}/feeds.json?api_key=${readAPIKey}&results=20`;
+            try {
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                if(data.feeds.length > 0) {
+                    currentData = data.feeds;
+                    updateCards(currentData);
+                    renderChart();
+                    runRegressionAnalysis();
+
+                    // --- TIME CHECK LOGIC ---
+                    const latestEntry = currentData[currentData.length - 1];
+                    const now = new Date();
+                    const lastUpdate = new Date(latestEntry.created_at);
+                    
+                    // Difference in minutes
+                    const diffMinutes = (now - lastUpdate) / 1000 / 60;
+                    const isSystemLive = diffMinutes < OFFLINE_THRESHOLD_MINUTES;
+
+                    // Update UI and Health based on Time
+                    updateStatus(isSystemLive, diffMinutes);
+                    analyzeWeather(latestEntry);
+                    analyzeSystemHealth(latestEntry, isSystemLive);
+                }
+            } catch (e) { 
+                console.error(e); 
+                updateStatus(false, 999); 
+            }
+        }
+
+        // ===============================================
+        //  NEW: STATUS UI UPDATE
+        // ===============================================
+        function updateStatus(isOnline, minutesAgo) {
+            const dot = document.getElementById('statusDot');
+            const txt = document.getElementById('statusText');
+            const sub = document.getElementById('lastSeenText');
+            
+            if(isOnline) {
+                dot.className = 'status-dot status-online';
+                txt.innerText = 'Online';
+                txt.style.color = '#2ecc71';
+                sub.innerText = 'Live data stream';
+            } else {
+                dot.className = 'status-dot status-offline';
+                txt.innerText = 'Offline';
+                txt.style.color = '#e74c3c';
+                sub.innerText = `Last seen ${Math.floor(minutesAgo)} mins ago`;
+            }
+        }
+
+        function updateCards(feeds) {
+            const latest = feeds[feeds.length - 1];
+            const val = (f) => latest[f] || '0';
+
+            document.getElementById('val1').innerText = val('field1');
+            document.getElementById('val2').innerText = val('field2');
+            document.getElementById('val3').innerText = val('field3');
+            document.getElementById('val4').innerText = parseFloat(val('field4')).toFixed(2);
+            
+            let rawTemp = parseFloat(val('field5'));
+            let displayTemp = (rawTemp > 150) ? (rawTemp / 100).toFixed(1) : rawTemp.toFixed(1);
+            document.getElementById('val5').innerText = displayTemp;
+
+            document.getElementById('val6').innerText = val('field6');
+
+            let rawPico = parseFloat(val('field7'));
+            let picoDisplay = rawPico;
+            if (rawPico > 100) {
+                let voltage = (rawPico * 3.3) / 65535; 
+                picoDisplay = 27 - (voltage - 0.706) / 0.001721;
+            }
+            document.getElementById('val7').innerText = picoDisplay.toFixed(1);
+
+            document.getElementById('val8').innerText = val('field8');
+            document.getElementById('entryCount').innerText = latest.entry_id;
+            document.getElementById('lastUpdateTime').innerText = new Date(latest.created_at).toLocaleTimeString();
+        }
+
+        function renderChart() {
+            if(currentData.length === 0) return;
+            const labels = currentData.map(f => {
+                const d = new Date(f.created_at);
+                return `${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;
+            });
+            const dataset = currentData.map(f => Number(f['field' + activeField]));
+
+            mainChart.data.labels = labels;
+            mainChart.data.datasets[0].data = dataset;
+            mainChart.data.datasets[0].label = activeLabel;
+            mainChart.data.datasets[0].borderColor = activeColor;
+            mainChart.data.datasets[0].backgroundColor = hexToRgba(activeColor, 0.1);
+            mainChart.update();
+        }
+
+        // ==========================================
+        //  SYSTEM HEALTH (UPDATED FOR OFFLINE)
+        // ==========================================
+        function analyzeSystemHealth(latest, isLive) {
+            const vEl = document.getElementById('healthVolt');
+            const wEl = document.getElementById('healthWifi');
+            const tEl = document.getElementById('healthTemp');
+            const sEl = document.getElementById('systemScore');
+
+            // 1. IF OFFLINE -> CRITICAL HEALTH
+            if (!isLive) {
+                vEl.innerText = "Offline"; vEl.className = "health-status status-bad";
+                wEl.innerText = "Offline"; wEl.className = "health-status status-bad";
+                tEl.innerText = "Offline"; tEl.className = "health-status status-bad";
+                sEl.innerText = "0%";
+                sEl.style.color = "#c0392b"; // Red
+                return; // Stop here
+            }
+
+            // 2. NORMAL HEALTH LOGIC (If Online)
+            const volt = parseFloat(latest.field4) || 0;
+            const rssi = parseInt(latest.field3) || -100;
+            const picoVal = parseFloat(latest.field7) || 0;
+            let score = 100;
+            
+            // Voltage
+            if(volt > 0) { 
+                vEl.innerText = "Active"; vEl.className = "health-status status-ok";
+            } else {
+                vEl.innerText = "No Power"; vEl.className = "health-status status-bad";
+                score -= 40;
+            }
+
+            // WiFi
+            if(rssi > -60) {
+                wEl.innerText = "Strong"; wEl.className = "health-status status-ok";
+            } else if (rssi > -85) {
+                wEl.innerText = "Fair"; wEl.className = "health-status status-warn";
+                score -= 10;
+            } else {
+                wEl.innerText = "Weak"; wEl.className = "health-status status-bad";
+                score -= 30;
+            }
+
+            // Thermal
+            if(picoVal < 70) {
+                tEl.innerText = "Stable"; tEl.className = "health-status status-ok";
+            } else {
+                tEl.innerText = "Overheat"; tEl.className = "health-status status-bad";
+                score -= 20;
+            }
+
+            if(score < 0) score = 0;
+            sEl.innerText = score + "%";
+            if(score > 80) sEl.style.color = "#27ae60";
+            else if(score > 50) sEl.style.color = "#f39c12";
+            else sEl.style.color = "#c0392b";
+        }
+
+        // Weather Logic (Unchanged)
+        function analyzeWeather(latest) {
+            const ldr = parseInt(latest.field1) || 0;
+            const hum = parseInt(latest.field6) || 0; 
+            const iconEl = document.getElementById('weatherIcon');
+            const textEl = document.getElementById('weatherText');
+            const subEl = document.getElementById('weatherSub');
+
+            if (ldr < 20000) {
+                iconEl.className = 'fas fa-moon weather-icon'; iconEl.style.color = '#34495e';
+                textEl.innerText = "Night"; subEl.innerText = (hum > 80) ? "Humid Night" : "Clear Night";
+            } else {
+                if (hum > 80) {
+                    iconEl.className = 'fas fa-cloud-showers-heavy weather-icon'; iconEl.style.color = '#3498db';
+                    textEl.innerText = "Rainy"; subEl.innerText = `Humidity: ${hum}%`;
+                } else if (hum > 60) {
+                    iconEl.className = 'fas fa-cloud weather-icon'; iconEl.style.color = '#95a5a6';
+                    textEl.innerText = "Cloudy"; subEl.innerText = "Overcast";
+                } else {
+                    iconEl.className = 'fas fa-sun weather-icon'; iconEl.style.color = '#f1c40f';
+                    textEl.innerText = "Sunny"; subEl.innerText = "Clear Sky";
+                }
+            }
+        }
+
+        function runRegressionAnalysis() {
+            if(currentData.length < 2) return;
+            const yValues = currentData.map(f => parseFloat(f['field' + activeField]) || 0);
+            const xValues = Array.from({length: yValues.length}, (_, i) => i);
+            const n = yValues.length;
+            const sumX = xValues.reduce((a, b) => a + b, 0);
+            const sumY = yValues.reduce((a, b) => a + b, 0);
+            const sumXY = xValues.reduce((sum, x, i) => sum + x * yValues[i], 0);
+            const sumXX = xValues.reduce((sum, x) => sum + x * x, 0);
+            const slope = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX);
+            const intercept = (sumY - slope * sumX) / n;
+            let predictedValue = (slope * n) + intercept;
+            
+            document.getElementById('predNextVal').innerText = predictedValue.toFixed(2);
+            
+            const trendEl = document.getElementById('trendIndicator');
+            if (slope > 0.05) { trendEl.innerHTML = '<span style="color:#27ae60"><i class="fas fa-arrow-up"></i> Rising</span>'; }
+            else if (slope < -0.05) { trendEl.innerHTML = '<span style="color:#c0392b"><i class="fas fa-arrow-down"></i> Falling</span>'; }
+            else { trendEl.innerHTML = '<span style="color:#f39c12"><i class="fas fa-minus"></i> Stable</span>'; }
+        }
+
+        function hexToRgba(hex, alpha) {
+            let r = 0, g = 0, b = 0;
+            if (hex.length == 4) { r = "0x" + hex[1] + hex[1]; g = "0x" + hex[2] + hex[2]; b = "0x" + hex[3] + hex[3]; } 
+            else if (hex.length == 7) { r = "0x" + hex[1] + hex[2]; g = "0x" + hex[3] + hex[4]; b = "0x" + hex[5] + hex[6]; }
+            return "rgba(" + +r + "," + +g + "," + +b + "," + alpha + ")";
+        }
+
+        fetchData();
+        selectField(5, 'Temperature', '#e67e22');
+        setInterval(fetchData, 15000); 
+
+    </script>
+</body>
+</html>
